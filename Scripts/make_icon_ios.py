@@ -1,4 +1,4 @@
-"""Generate the TroyTune app icon (1024x1024 PNG).
+"""Generate the YouTube Music app icon (1024x1024 PNG).
 
 Usage: python3 Scripts/make_icon_ios.py [output.png]
 """

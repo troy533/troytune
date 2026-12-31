@@ -1,4 +1,4 @@
-name: Build TroyTune iOS IPA
+name: Build YouTube Music iOS IPA
 
 on:
   push:
@@ -6,7 +6,7 @@ on:
     paths:
       - "ios/**"
       - "Scripts/make_icon_ios.py"
-      - ".github/workflows/troytune-ios.yml"
+      - ".github/workflows/youtubemusic-ios.yml"
   workflow_dispatch:
 
 permissions:
@@ -51,8 +51,8 @@ jobs:
             -sdk iphoneos \
             -destination 'generic/platform=iOS' \
             -derivedDataPath build \
-            MARKETING_VERSION="1.0.0" \
-            CURRENT_PROJECT_VERSION="1" \
+            MARKETING_VERSION="1.0.1" \
+            CURRENT_PROJECT_VERSION="2" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             build
 
@@ -62,16 +62,16 @@ jobs:
           set -euo pipefail
           APP_PATH="build/Build/Products/Release-iphoneos/OpenTune.app"
           test -d "$APP_PATH"
-          rm -rf Payload TroyTune-iOS-unsigned.ipa
+          rm -rf Payload YouTubeMusic-iOS-unsigned.ipa
           mkdir -p Payload
           cp -R "$APP_PATH" Payload/
-          zip -qry TroyTune-iOS-unsigned.ipa Payload
-          ls -lh TroyTune-iOS-unsigned.ipa
-          unzip -l TroyTune-iOS-unsigned.ipa | head -20
+          zip -qry YouTubeMusic-iOS-unsigned.ipa Payload
+          ls -lh YouTubeMusic-iOS-unsigned.ipa
+          unzip -l YouTubeMusic-iOS-unsigned.ipa | head -20
 
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: TroyTune-iOS-ipa
-          path: ios/TroyTune-iOS-unsigned.ipa
+          name: YouTubeMusic-iOS-ipa
+          path: ios/YouTubeMusic-iOS-unsigned.ipa
           if-no-files-found: error

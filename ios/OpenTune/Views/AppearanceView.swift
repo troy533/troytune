@@ -31,7 +31,7 @@ struct AppearanceView: View {
                     Text("Medium").tag("medium")
                     Text("Bold").tag("bold")
                 }
-                Text("TroyTune").font(.system(size: 28, weight: chosenWeight, design: chosenDesign))
+                Text("YouTube Music").font(.system(size: 28, weight: chosenWeight, design: chosenDesign))
             }
             Section("Player") {
                 Picker("Background", selection: $background) {
