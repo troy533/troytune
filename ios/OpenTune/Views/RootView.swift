@@ -25,6 +25,8 @@ struct RootView: View {
             RoutedStack { HomeView() }
                 .safeAreaInset(edge: .bottom) { miniSpace }
                 .tabItem { Label("Home", systemImage: "house.fill") }
+            ReelsView()
+                .tabItem { Label("Reels", systemImage: "play.rectangle.fill") }
             RoutedStack { SearchView() }
                 .safeAreaInset(edge: .bottom) { miniSpace }
                 .tabItem { Label("Search", systemImage: "magnifyingglass") }
