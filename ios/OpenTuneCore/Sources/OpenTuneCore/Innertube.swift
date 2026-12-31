@@ -186,6 +186,25 @@ public actor Innertube {
         }
     }
 
+    /**
+     * The music video's picture for [videoId], video only and muted: the sound
+     * always comes from the player's own audio stream, so the clip stays in
+     * step with the music, the downloads and the lock screen controls.
+     * Answers nil when the song has no video this phone can play (or when the
+     * network is off and the song is a saved one).
+     */
+    public func videoStream(_ videoId: String) async throws -> Stream? {
+        for client in [PlayerClient.ios, .iosRecent, .androidVR, .androidVRLegacy] {
+            guard let response = try? await postPlayer(videoId, client) else { continue }
+            let status = response.o("playabilityStatus").s("status")
+            if let status, status != "OK" { continue }
+            for candidate in Self.videoCandidates(response, client: client) {
+                if let ok = try? await verified(candidate) { return ok }
+            }
+        }
+        return nil
+    }
+
     /** Whether [error] is YouTube distrusting the request rather than the song being unplayable. */
     static func looksLikeBotCheck(_ error: Error) -> Bool {
         switch error {
@@ -333,6 +352,40 @@ public actor Innertube {
                                 loudnessDb: loudness, durationMs: durationMs, source: "\(label) hls"))
         }
         return found
+    }
+
+    /**
+     * The video-only picture streams a player response offers, best first:
+     * H.264 mp4 (what AVPlayer plays), a portrait cut when YouTube has one,
+     * then the sharpest up to 1080p. VP9 and AV1 are left out: AVPlayer
+     * cannot decode them.
+     */
+    static func videoCandidates(_ response: JSON, client: PlayerClient) -> [Stream] {
+        let data = response.o("streamingData")
+        let loudness = response.o("playerConfig").o("audioConfig")?["loudnessDb"]?.doubleValue
+        let durationMs = response.o("videoDetails").s("lengthSeconds").flatMap { Int64($0) }.map { $0 * 1000 }
+        let headers = ["User-Agent": client.userAgent]
+        let label = client.name == "IOS" ? client.name : "\(client.name) \(client.version)"
+        let formats = (data.a("adaptiveFormats") ?? []).filter { f in
+            let mime = (Optional(f).s("mimeType") ?? "").lowercased()
+            guard mime.hasPrefix("video/mp4"), Optional(f).s("url") != nil else { return false }
+            return mime.contains("avc1") || mime.contains("hvc1") || mime.contains("hev1")
+        }
+        let usable = formats.filter { f in
+            guard let h = f["height"]?.doubleValue else { return false }
+            return h >= 240 && h <= 1080
+        }
+        let portrait = usable.filter { f in
+            let w = f["width"]?.doubleValue ?? 0, h = f["height"]?.doubleValue ?? 0
+            return h > w
+        }
+        let pool = portrait.isEmpty ? usable : portrait
+        return pool.sorted { ($0["height"]?.doubleValue ?? 0) > ($1["height"]?.doubleValue ?? 0) }.compactMap { f in
+            guard let s = Optional(f).s("url"), let url = URL(string: s) else { return nil }
+            return Stream(url: url, headers: headers, isHLS: false, mimeType: Optional(f).s("mimeType"),
+                          bitrate: f["bitrate"]?.doubleValue.map { Int($0) }, loudnessDb: loudness, durationMs: durationMs,
+                          contentLength: Optional(f).s("contentLength").flatMap { Int64($0) }, source: "\(label) video")
+        }
     }
 
     /** Kept for the downloader and older callers: the first stream a response offers, unchecked. */
