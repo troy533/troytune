@@ -128,7 +128,9 @@ struct CollectionView: View {
                     }
                     .accessibilityLabel(saved ? "Remove from library" : "Save to library")
                     Menu {
-                        Button { library.downloadAll(page.songs) } label: { Label("Download all", systemImage: "arrow.down.circle") }
+                        Button {
+                            library.downloadCollection(id: browseId, kind: isAlbum ? .album : .playlist, title: title, subtitle: page.subtitle, thumbnailUrl: page.thumbnailUrl, songs: page.songs)
+                        } label: { Label("Download all", systemImage: "arrow.down.circle") }
                         Button { page.songs.forEach { player.addToQueue($0) } } label: { Label("Add to queue", systemImage: "text.append") }
                         ShareLink(item: URL(string: "https://music.youtube.com/browse/\(browseId)")!) { Label("Share", systemImage: "square.and.arrow.up") }
                     } label: { Image(systemName: "ellipsis.circle") }

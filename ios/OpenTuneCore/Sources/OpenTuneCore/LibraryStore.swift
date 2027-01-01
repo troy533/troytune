@@ -66,6 +66,36 @@ public struct DownloadedSong: Codable, Hashable, Identifiable, Sendable {
     }
 }
 
+/** What a downloaded album or playlist is, for its heading. */
+public enum DownloadedCollectionKind: String, Codable, Sendable {
+    case album, playlist
+}
+
+/**
+ * An album or playlist whose songs were saved for offline listening, kept
+ * together under its name and cover. [songIds] holds the songs in the order
+ * they are on the page; a song plays when its file is on the phone.
+ */
+public struct DownloadedCollection: Codable, Hashable, Identifiable, Sendable {
+    public var id: String
+    public var kind: DownloadedCollectionKind
+    public var title: String
+    public var subtitle: String
+    public var thumbnailUrl: String?
+    public var songIds: [String]
+    public var savedAt: Date
+
+    public init(id: String, kind: DownloadedCollectionKind, title: String, subtitle: String = "", thumbnailUrl: String? = nil, songIds: [String], savedAt: Date = Date()) {
+        self.id = id
+        self.kind = kind
+        self.title = title
+        self.subtitle = subtitle
+        self.thumbnailUrl = thumbnailUrl
+        self.songIds = songIds
+        self.savedAt = savedAt
+    }
+}
+
 /**
  * Liked songs, playlists, saved albums, downloads, recent searches and
  * listening history, kept on the phone in one JSON file, the way the Android
@@ -78,6 +108,7 @@ public final class LibraryStore: @unchecked Sendable {
         var playlists: [LocalPlaylist] = []
         var saved: [SavedCollection] = []
         var downloads: [DownloadedSong] = []
+        var downloadedCollections: [DownloadedCollection] = []
         var searches: [String] = []
         var skips: [PlayRecord] = []
 
@@ -91,6 +122,7 @@ public final class LibraryStore: @unchecked Sendable {
             playlists = try c.decodeIfPresent([LocalPlaylist].self, forKey: .playlists) ?? []
             saved = try c.decodeIfPresent([SavedCollection].self, forKey: .saved) ?? []
             downloads = try c.decodeIfPresent([DownloadedSong].self, forKey: .downloads) ?? []
+            downloadedCollections = try c.decodeIfPresent([DownloadedCollection].self, forKey: .downloadedCollections) ?? []
             searches = try c.decodeIfPresent([String].self, forKey: .searches) ?? []
             skips = try c.decodeIfPresent([PlayRecord].self, forKey: .skips) ?? []
         }
@@ -132,6 +164,7 @@ public final class LibraryStore: @unchecked Sendable {
     public var playlists: [LocalPlaylist] { queue.sync { doc.playlists } }
     public var saved: [SavedCollection] { queue.sync { doc.saved } }
     public var downloads: [DownloadedSong] { queue.sync { doc.downloads } }
+    public var downloadedCollections: [DownloadedCollection] { queue.sync { doc.downloadedCollections } }
     public var searches: [String] { queue.sync { doc.searches } }
 
     public func isLiked(_ videoId: String) -> Bool { queue.sync { doc.liked.contains { $0.videoId == videoId } } }
@@ -312,13 +345,45 @@ public final class LibraryStore: @unchecked Sendable {
         }
     }
 
-    /** Forgets the download and deletes its file. */
+    /** Forgets the download and deletes its file; the song leaves its downloaded album or playlist too. */
     public func removeDownload(_ videoId: String) {
         queue.sync {
             for d in doc.downloads where d.song.videoId == videoId {
                 try? FileManager.default.removeItem(at: downloadsFolder.appendingPathComponent(d.fileName))
             }
             doc.downloads.removeAll { $0.song.videoId == videoId }
+            for i in doc.downloadedCollections.indices {
+                doc.downloadedCollections[i].songIds.removeAll { $0 == videoId }
+            }
+            doc.downloadedCollections.removeAll { $0.songIds.isEmpty }
+            save()
+        }
+    }
+
+    /** Keeps [collection] as a downloaded album or playlist, at the top; one with the same id is replaced and the songs stay. */
+    public func saveDownloadedCollection(_ collection: DownloadedCollection) {
+        queue.sync {
+            doc.downloadedCollections.removeAll { $0.id == collection.id }
+            doc.downloadedCollections.insert(collection, at: 0)
+            save()
+        }
+    }
+
+    /**
+     * Forgets the downloaded album or playlist and deletes its songs' files,
+     * except songs that another downloaded album or playlist still holds.
+     */
+    public func removeDownloadedCollection(_ id: String) {
+        queue.sync {
+            guard let i = doc.downloadedCollections.firstIndex(where: { $0.id == id }) else { return }
+            let removed = doc.downloadedCollections.remove(at: i)
+            let stillKept = Set(doc.downloadedCollections.flatMap(\.songIds))
+            for videoId in removed.songIds where !stillKept.contains(videoId) {
+                for d in doc.downloads where d.song.videoId == videoId {
+                    try? FileManager.default.removeItem(at: downloadsFolder.appendingPathComponent(d.fileName))
+                }
+                doc.downloads.removeAll { $0.song.videoId == videoId }
+            }
             save()
         }
     }

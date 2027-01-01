@@ -10,6 +10,8 @@ final class Library: ObservableObject {
     @Published private(set) var playlists: [LocalPlaylist] = []
     @Published private(set) var saved: [SavedCollection] = []
     @Published private(set) var downloads: [DownloadedSong] = []
+    /** Downloaded albums and playlists, newest first: their songs stay grouped under them. */
+    @Published private(set) var downloadedCollections: [DownloadedCollection] = []
     @Published private(set) var searches: [String] = []
     /** Songs being saved now, with how far along each is, 0 to 1. */
     @Published private(set) var downloading: [String: Double] = [:]
@@ -159,6 +161,7 @@ final class Library: ObservableObject {
                 }
                 self.downloadTasks[id] = nil
                 self.downloading[id] = nil
+                self.pruneEmptyCollections()
                 self.refresh()
                 self.startDownloads()
             }
@@ -171,6 +174,8 @@ final class Library: ObservableObject {
             downloading[videoId] = nil
         }
         downloadTasks[videoId]?.cancel()
+        pruneEmptyCollections()
+        refresh()
     }
 
     func removeDownload(_ videoId: String) {
@@ -181,6 +186,50 @@ final class Library: ObservableObject {
     /** Every song in [songs] not saved yet, one after another. */
     func downloadAll(_ songs: [Song]) {
         for song in songs { download(song) }
+    }
+
+    /**
+     * Downloads every song of an album or playlist and keeps them together as
+     * that album or playlist, so they show under its name and not as loose songs.
+     */
+    func downloadCollection(id: String, kind: DownloadedCollectionKind, title: String, subtitle: String = "", thumbnailUrl: String?, songs: [Song]) {
+        guard !songs.isEmpty else { return }
+        store.saveDownloadedCollection(DownloadedCollection(id: id, kind: kind, title: title, subtitle: subtitle, thumbnailUrl: thumbnailUrl, songIds: songs.map(\.videoId)))
+        refresh()
+        downloadAll(songs)
+    }
+
+    /** The songs of [collection] saved on this phone, in the album's or playlist's order. */
+    func downloadedSongs(in collection: DownloadedCollection) -> [Song] {
+        let songs = Dictionary(downloads.map { ($0.song.videoId, $0.song) }, uniquingKeysWith: { first, _ in first })
+        return collection.songIds.compactMap { songs[$0] }
+    }
+
+    /** How many songs of [collection] are still being saved or wait their turn. */
+    func downloadingCount(in collection: DownloadedCollection) -> Int {
+        let ids = Set(collection.songIds)
+        return Set(downloading.keys).union(waiting.map(\.videoId)).intersection(ids).count
+    }
+
+    /** Songs downloaded on their own, not as part of a downloaded album or playlist. */
+    var looseDownloads: [DownloadedSong] {
+        let grouped = Set(downloadedCollections.flatMap(\.songIds))
+        return downloads.filter { !grouped.contains($0.song.videoId) }
+    }
+
+    /** Forgets the downloaded album or playlist and deletes its songs' files. */
+    func removeDownloadCollection(_ id: String) {
+        store.removeDownloadedCollection(id)
+        refresh()
+    }
+
+    /** Drops a downloaded album or playlist that has no songs saved and none on the way. */
+    private func pruneEmptyCollections() {
+        let pending = Set(downloading.keys).union(waiting.map(\.videoId))
+        for c in store.downloadedCollections {
+            let hasSongs = c.songIds.contains { store.download($0) != nil || pending.contains($0) }
+            if !hasSongs { store.removeDownloadedCollection(c.id) }
+        }
     }
 
     var downloadedBytes: Int64 { downloads.reduce(0) { $0 + $1.bytes } }
@@ -209,6 +258,7 @@ final class Library: ObservableObject {
         playlists = store.playlists
         saved = store.saved
         downloads = store.downloads
+        downloadedCollections = store.downloadedCollections
         searches = store.searches
     }
 }
