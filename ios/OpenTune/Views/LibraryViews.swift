@@ -211,22 +211,63 @@ struct LibrarySectionView: View {
     }
 
     @ViewBuilder private var downloads: some View {
-        let songs = library.downloads.map(\.song)
-        if songs.isEmpty && library.downloading.isEmpty {
-            empty("Nothing Downloaded", "Choose Download in a song's menu, or Download all on an album, to listen without the internet.")
+        let collections = library.downloadedCollections
+        let all = library.downloads.map(\.song)
+        let singles = library.looseDownloads.map(\.song)
+        if all.isEmpty && library.downloading.isEmpty {
+            empty("Nothing Downloaded", "Choose Download in a song's menu, or Download all on an album or playlist, to listen without the internet.")
         } else {
-            if !songs.isEmpty { playShuffle(songs) }
+            if !all.isEmpty { playShuffle(all) }
             if !library.downloading.isEmpty {
                 Text("Downloading \(library.downloading.count)…").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.accent)
             }
-            ForEach(Array(songs.enumerated()), id: \.element.videoId) { i, song in
-                SongRow(song: song) { player.play(songs, from: i) }
-                    .swipeActions { Button(role: .destructive) { library.removeDownload(song.videoId) } label: { Label("Remove", systemImage: "trash") } }
+            ForEach(collections) { c in
+                downloadedCollectionRow(c)
+                    .swipeActions { Button(role: .destructive) { library.removeDownloadCollection(c.id) } label: { Label("Remove", systemImage: "trash") } }
             }
-            if !songs.isEmpty {
-                footer("\(songsFooter(songs)) · \(ByteCountFormatter.string(fromByteCount: library.downloadedBytes, countStyle: .file)) on this phone")
+            if !singles.isEmpty {
+                if !collections.isEmpty { listHeader("Songs") }
+                ForEach(Array(singles.enumerated()), id: \.element.videoId) { i, song in
+                    SongRow(song: song) { player.play(singles, from: i) }
+                        .swipeActions { Button(role: .destructive) { library.removeDownload(song.videoId) } label: { Label("Remove", systemImage: "trash") } }
+                }
+            }
+            if !all.isEmpty {
+                footer("\(songsFooter(all)) · \(ByteCountFormatter.string(fromByteCount: library.downloadedBytes, countStyle: .file)) on this phone")
             }
         }
+    }
+
+    /** A downloaded album or playlist: its cover and name, how many of its songs are on the phone, and progress while saving. */
+    private func downloadedCollectionRow(_ c: DownloadedCollection) -> some View {
+        let songs = library.downloadedSongs(in: c)
+        let saving = library.downloadingCount(in: c)
+        let kind = c.kind == .album ? "Album" : "Playlist"
+        let detail = saving > 0 ? "Saving \(saving)…" : songCount(songs.count)
+        let meta = c.subtitle.isEmpty ? "\(kind) · \(detail)" : "\(c.subtitle) · \(detail)"
+        return Button { openRoute?(.downloaded(id: c.id)) } label: {
+            HStack(spacing: 12) {
+                Artwork(url: c.thumbnailUrl, corner: 6).frame(width: 56, height: 56)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(c.title).font(.body).foregroundStyle(Color.primary).lineLimit(1)
+                    Text(meta).font(.subheadline).foregroundStyle(Theme.subtle).lineLimit(1)
+                }
+                Spacer(minLength: 0)
+                if saving > 0 {
+                    Image(systemName: "arrow.down.circle").font(.title3).foregroundStyle(Theme.accent).accessibilityLabel("Downloading")
+                }
+            }
+            .padding(.vertical, 2)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(RowButtonStyle())
+        .accessibilityElement(children: .combine)
+    }
+
+    private func listHeader(_ title: String) -> some View {
+        Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.subtle)
+            .listRowSeparator(.hidden)
+            .padding(.top, 6)
     }
 
     @ViewBuilder private var history: some View {
@@ -287,6 +328,66 @@ struct LibrarySectionView: View {
     }
 }
 
+/** A downloaded album or playlist: its cover, name, Play and Shuffle, then its songs in their order. */
+struct DownloadedCollectionView: View {
+    @EnvironmentObject private var player: Player
+    @EnvironmentObject private var library: Library
+    @Environment(\.dismiss) private var dismiss
+    let id: String
+    @State private var confirmRemove = false
+
+    var body: some View {
+        Group {
+            if let c = library.downloadedCollections.first(where: { $0.id == id }) {
+                let songs = library.downloadedSongs(in: c)
+                List {
+                    header(c, songs: songs).listRowSeparator(.hidden)
+                    ForEach(Array(songs.enumerated()), id: \.element.videoId) { i, song in
+                        SongRow(song: song, number: c.kind == .album ? i + 1 : nil) { player.play(songs, from: i, source: c.id) }
+                            .swipeActions { Button(role: .destructive) { library.removeDownload(song.videoId) } label: { Label("Remove", systemImage: "trash") } }
+                    }
+                    if !songs.isEmpty {
+                        Text(songsFooter(songs)).font(.footnote).foregroundStyle(Theme.subtle).listRowSeparator(.hidden)
+                    }
+                }
+                .listStyle(.plain)
+                .toolbar {
+                    ToolbarItem(placement: .navigationBarTrailing) {
+                        Menu {
+                            Button(role: .destructive) { confirmRemove = true } label: { Label("Remove download", systemImage: "trash") }
+                        } label: { Image(systemName: "ellipsis.circle") }
+                        .accessibilityLabel("More")
+                    }
+                }
+                .confirmationDialog("Remove this download?", isPresented: $confirmRemove, titleVisibility: .visible) {
+                    Button("Remove", role: .destructive) {
+                        library.removeDownloadCollection(id)
+                        dismiss()
+                    }
+                }
+            } else {
+                Text("These downloads were removed.").foregroundStyle(Theme.subtle)
+            }
+        }
+        .background(Theme.background)
+        .navigationTitle("")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func header(_ c: DownloadedCollection, songs: [Song]) -> some View {
+        VStack(spacing: 0) {
+            PageHeader(title: c.title, meta: "\(c.kind == .album ? "Album" : "Playlist") · Downloaded") {
+                Artwork(url: c.thumbnailUrl, size: Art.header, corner: Metrics.pageCorner)
+            }
+            PlayShuffleButtons(play: { player.play(songs, source: c.id) }, shuffle: { player.playShuffled(songs, source: c.id) })
+                .padding(.top, 20)
+                .padding(.bottom, 6)
+                .disabled(songs.isEmpty)
+                .opacity(songs.isEmpty ? 0.5 : 1)
+        }
+    }
+}
+
 /** A playlist made on the phone: play it, reorder it, rename it, download it. */
 struct LocalPlaylistView: View {
     @EnvironmentObject private var player: Player
@@ -330,7 +431,9 @@ struct LocalPlaylistView: View {
                         EditButton()
                         Menu {
                             Button { name = p.name; renaming = true } label: { Label("Rename", systemImage: "pencil") }
-                            Button { library.downloadAll(p.songs) } label: { Label("Download all", systemImage: "arrow.down.circle") }
+                            Button {
+                                library.downloadCollection(id: "local:" + p.id, kind: .playlist, title: p.name, subtitle: "Playlist", thumbnailUrl: p.covers.first, songs: p.songs)
+                            } label: { Label("Download all", systemImage: "arrow.down.circle") }
                             Button(role: .destructive) { confirmDelete = true } label: { Label("Delete playlist", systemImage: "trash") }
                         } label: { Image(systemName: "ellipsis.circle") }
                         .accessibilityLabel("More")

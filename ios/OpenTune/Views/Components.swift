@@ -27,6 +27,8 @@ enum Route: Hashable {
     case artist(browseId: String)
     /** A playlist made on the phone. */
     case playlist(id: String)
+    /** A downloaded album or playlist, its songs kept together. */
+    case downloaded(id: String)
     /** Every card of a shelf, as a grid. */
     case shelf(title: String, items: [ShelfItem])
     /** Every song of a shelf of songs, as a list. */
@@ -508,6 +510,7 @@ struct RoutedStack<Content: View>: View {
                     case let .collection(id, title): CollectionView(browseId: id, initialTitle: title)
                     case let .artist(id): ArtistView(browseId: id)
                     case let .playlist(id): LocalPlaylistView(id: id)
+                    case let .downloaded(id): DownloadedCollectionView(id: id)
                     case let .shelf(title, items): ShelfGridView(title: title, items: items)
                     case let .songs(title, songs): SongListView(title: title, songs: songs)
                     case let .library(section): LibrarySectionView(section: section)
